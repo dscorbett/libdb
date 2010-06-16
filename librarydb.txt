@@ -1,0 +1,62 @@
+LIBRARY DATABASE SPECIFICATION FILE
+
+In the library database, everything is an entry in a list, in its original language. There are three types of entries: books, authors, and series. Each entry has a certain set of fields.
+
+Author: *ID, prename, *surname, suffix, *birth, *death
+Book:   *ID, article, *title, *author, series, *year, language, aka, *read, start, end
+Series: *ID, article, *name, series, language, aka
+
+Author IDs are in the form <surname>_<prename>_<suffix>.
+
+Avi              = avi
+John Paul II     = john_paul_ii
+Ursula K. LeGuin = leguin_ursula_k
+
+Book and series IDs are in the form <surname>_<title>, lowercase, without punctuation.
+
+The Bible                = bible
+The Chronicles of Narnia = lewis_chronicles_of_narnia
+Das Glasperlenspiel      = hesse_glasperlenspiel
+Of Mice and Men          = steinbeck_mice_and_men
+
+Entries, when sorted alphabetically, use the title/surname before the article/prename. If multiple books/authors have the same name, they are sorted chronologically.
+
+Fields marked with asterixes are necessary. If one isn't known, use NA.
+
+Books can have multiple authors.
+
+Read is a Boolean for whether I have read it. If so, start and end are the starting and ending dates for the reading of that book.
+
+Books and series have languages. If it is blank, it defaults to en (English). If it is not in English, aka holds the translated name of the book or series. It also holds any alternate names by which the book or series is known.
+
+hesse_glasperlenspiel   = The Glass Bead Game; Magister Ludi
+pullman_northern_lights = The Golden Compass
+sapkowski_wiedzmin      = The Witcher
+
+Books and series can belong to any number of series. When the database is sorted by series, it lists all the series. When expanded, a series entry lists all the series and books included therein. If a book is in both a series and one of its subseries, the book is listed only once: in the subseries.
+
+It is legal for a book (e.g. Sally) to be in one series (e.g. The Robot Series), which is part of a larger series (e.g. The Extended Foundation Series), while not itself being in the larger series. Thus it is necessary that stories in both the series and the superseries be listed for both.
+
+Entries (could be in any order):
+1. A;asimov_isaac;Isaac;Asimov;;1920;1992
+2. B;asimov_robbie;;Robbie;asimov_isaac;asimov_robot asimov_extended_foundation;1940;;
+3. B;asimov_runaround;;Runaround;asimov_isaac;asimov_robot asimov_extended_foundation;1942;;
+4. B;asimov_sally;;Sally;asimov_isaac;asimov_robot;1953;;
+5. S;asimov_extended_foundation;The;Extended Foundation Series;;;
+6. S;asimov_robot;The;Robot Series;asimov_extended_foundation;;
+7. S;asimov_empire;The;Empire Series;asimov_extended_foundation;;
+8. S;asimov_foundation;The;Foundation Series;asimov_extended_foundation;;
+
+Results:
+v The Extended Foundation Series	Isaac Asimov	en
+	v The Robot Series
+		Robbie
+		Runaround
+	> The Empire Series
+	> The Foundation Series
+v The Robot Series			Isaac Asimov	en
+	Sally
+	Robbie
+	Runaround
+
+Because the Empire and Foundation Series are wholly subsumed within the Extended Foundation Series, they are not listed separately.
