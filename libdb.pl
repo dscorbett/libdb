@@ -5,31 +5,40 @@ use strict;
 use warnings;
 
 # TODO:
-## field derivation
 ## filtering
 ## sorting
 ## counting
-## fancy date and time stuff
+## non-core requirements:
+### short story differentiation
+### fancy ISO 8601 stuff
+### fancy BCP 47 stuff
+### consistency checking between authors' dates and their works'
+### awards
+### series order
+### arbitrary notes and comments
+### excessive field derivation
+### character set matters
 
 my %author;
 my %book;
 my %series;
+my @xauthor;
+my @xseries;
 my $indent = 0;
-use constant NOW => (localtime)[5] + 1900;
-my %bcp47 = ("ang"        => "Old English",
-             "en"         => "English",
-             "en-x-early" => "Early Modern English",
-             "es"         => "Spanish",
-             "fr"         => "French",
-             "grc"        => "Ancient Greek",
-             "hbo"        => "Ancient Hebrew",
-             "he"         => "Hebrew",
-             "it"         => "Italian",
-             "nl"         => "Dutch",
-             "oar"        => "Ancient Aramaic",
-             "sv"         => "Swedish",
+my %bcp47 = ("ang" => "Old English",
+             "en"  => "English",
+             "es"  => "Spanish",
+             "fr"  => "French",
+             "grc" => "Ancient Greek",
+             "hbo" => "Ancient Hebrew",
+             "he"  => "Hebrew",
+             "it"  => "Italian",
+             "nl"  => "Dutch",
+             "oar" => "Ancient Aramaic",
+             "sv"  => "Swedish",
             );
 use constant LANGUAGE => "en";
+use constant NOW => (localtime)[5] + 1900;
 
 while (<DATA>) {
   chomp;
@@ -90,22 +99,58 @@ while (<DATA>) {
           warn "Book $id has an invalid ending date\n" if ($book{$id}{"ended"} !~ /^\d{4}-\d{2}-\d{2}$/);
         }
       }
+      unless (" $book{$id}{'author'} " =~ /\sUN\s/i) {
+        foreach (split /\s+/, $book{$id}{"author"}) {
+          push @xauthor, $_ unless (exists $author{$_});
+          add ("a", $_, "books", $id);
+          add ("a", $_, "series", $book{$id}{"series"});
+          add ("a", $_, "language", $book{$id}{"language"});
+        }
+      }
+      unless ($book{$id}{"series"} eq "") {
+        foreach (split /\s+/, $book{$id}{"series"}) {
+          push @xseries, $_ unless (exists $series{$_});
+          add ("s", $_, "books", $id);
+          add ("s", $_, "author", $book{$id}{"author"});
+          add ("s", $_, "language", $book{$id}{"language"});
+        }
+      }
     } else {
       warn "Book $id has the wrong number of fields\n";
     }
   } elsif ("S" eq uc $type) {
     if (@field == 3) {
-      $series{$id} = {"article"  => $field[0],
-                      "title"    => $field[1],
-                      "aka"      => $field[2],
+      $series{$id} = {"article" => $field[0],
+                      "title"   => $field[1],
+                      "aka"     => $field[2],
                      };
       warn "Series $id must have a title\n" if ($series{$id}{"title"} eq "");
     } else {
       warn "Series $id has the wrong number of fields\n";
     }
-  } else {
+  } elsif ($type ne "" && $type !~ /^#/) {
     warn "Unknown type " . uc $type . "\n";
   }
+}
+
+sub add {
+  my ($type, $id, $key) = (lc shift, shift, shift);
+  my @value = split /\s+/, shift;
+  
+  die "Type $type not recognized in &add\n" unless ($type =~ /^[abs]$/);
+  my %full = ("a" => "author",
+              "b" => "book",
+              "s" => "series",
+             );
+  $type = $full{$type};
+  
+  eval <<EVAL
+  \$${type}{\$id} = {} unless exists \$${type}{\$id};
+  my \$old = exists \$${type}{\$id}{\$key} ? \" \$${type}{\$id}{\$key} \" : \"\";
+  foreach my \$value (\@value) {
+    \$${type}{\$id}{\$key} .= \" \$value\" if (\$old !~ / \$value /);
+  }
+EVAL
 }
 
 while (<>) {
@@ -136,7 +181,7 @@ sub author {
   print "$author{$id}{'prename'} " unless ($author{$id}{"prename"} eq "");
   print $author{$id}{'surname'};
   print " $author{$id}{'suffix'}" unless ($author{$id}{"suffix"} eq "");
-  print "\n";
+  print " ($author{$id}{'series'})\n";
 }
 
 sub booklist {
