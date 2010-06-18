@@ -1,54 +1,116 @@
 #!/usr/bin/perl
 
+use Date::Calc;
 use strict;
 use warnings;
 
-use constant A_PRENAME  => 0;
-use constant A_SURNAME  => 1;
-use constant A_SUFFIX   => 2;
-use constant A_BIRTH    => 3;
-use constant A_DEATH    => 4;
-
-use constant B_ARTICLE  => 0;
-use constant B_TITLE    => 1;
-use constant B_AUTHOR   => 2;
-use constant B_SERIES   => 3;
-use constant B_YEAR     => 4;
-use constant B_LANGUAGE => 5;
-use constant B_AKA      => 6;
-use constant B_READ     => 7;
-use constant B_BEGUN    => 8;
-use constant B_ENDED    => 9;
-
-use constant S_ARTICLE  => 0;
-use constant S_TITLE    => 1;
-use constant S_SERIES   => 2;
-use constant S_LANGUAGE => 3;
-use constant S_AKA      => 4;
+# TODO:
+## field derivation
+## filtering
+## sorting
+## counting
+## fancy date and time stuff
 
 my %author;
 my %book;
 my %series;
 my $indent = 0;
+use constant NOW => (localtime)[5] + 1900;
+my %bcp47 = ("ang"        => "Old English",
+             "en"         => "English",
+             "en-x-early" => "Early Modern English",
+             "es"         => "Spanish",
+             "fr"         => "French",
+             "grc"        => "Ancient Greek",
+             "hbo"        => "Ancient Hebrew",
+             "he"         => "Hebrew",
+             "it"         => "Italian",
+             "nl"         => "Dutch",
+             "oar"        => "Ancient Aramaic",
+             "sv"         => "Swedish",
+            );
+use constant LANGUAGE => "en";
 
 while (<DATA>) {
   chomp;
-  my @field = split /;/;
+  my @field = split /\s*;\s*/, "$_!";
+  $field[-1] =~ s/!$//;
   my ($type, $id) = (shift @field, shift @field);
   if ("A" eq uc $type) {
-    $author{$id} = [@field] if (@field == 5);
+    if (@field == 5) {
+      $author{$id} = {"prename" => $field[0],
+                      "surname" => $field[1],
+                      "suffix"  => $field[2],
+                      "birth"   => $field[3],
+                      "death"   => $field[4],
+                     };
+      warn "Author $id must have a surname\n" if ($author{$id}{"surname"} eq "");
+      warn "Author ${id}'s birth year must be a number\n" if ($author{$id}{"birth"} !~ /^(UN|-?\d+)$/i);
+      warn "Author ${id}'s death year must be a number\n" if ($author{$id}{"death"} !~ /^(UN|ND|-?\d+)$/i);
+      if ($author{$id}{"birth"} =~ /^-?\d+$/) {
+        warn "Author $id could not have been born in $author{$id}{'birth'}\n" if ($author{$id}{"birth"} > NOW);
+        if ($author{$id}{"death"} =~ /^-?\d+$/) {
+          my $span = $author{$id}{"death"} - $author{$id}{"birth"};
+          if ($author{$id}{"death"} > NOW) {
+            warn "Author $id cannot have died in $author{$id}{'death'}\n";
+          } else {
+            warn "Author $id died at $span?!\n" if ($span > 150);
+          }
+          warn "Author $id ($author{$id}{'birth'}-$author{$id}{'death'})'s death must follow his birth\n" if ($span < 0);
+        } else {
+          my $span = NOW - $author{$id}{"birth"};
+          warn "Author $id is $span years old?!\n" if ($span > 150);
+        }
+      }
+    } else {
+      warn "Author $id has the wrong number of fields\n";
+    }
   } elsif ("B" eq uc $type) {
-    $book{$id} = [@field] if (@field == 10);
+    if (@field == 10) {
+      $book{$id} = {"article"  => $field[0],
+                    "title"    => $field[1],
+                    "author"   => $field[2],
+                    "series"   => $field[3],
+                    "year"     => $field[4],
+                    "language" => $field[5],
+                    "aka"      => $field[6],
+                    "read"     => $field[7],
+                    "begun"    => $field[8],
+                    "ended"    => $field[9],
+                   };
+      warn "Book $id must have a title\n" if ($book{$id}{"title"} eq "");
+      warn "Book $id must have an author\n" if ($book{$id}{"author"} eq "");
+      warn "Book ${id}'s year must be a number\n" if ($book{$id}{"year"} !~ /^(UN|-?\d+)$/i);
+      $book{$id}{"language"} = LANGUAGE if ($book{$id}{"language"} eq "");
+      $book{$id}{"language"} = lc $book{$id}{"language"};
+      warn "Book $id was originally in the unknown language $book{$id}{'language'}\n" unless (exists $bcp47{lc $book{$id}{'language'}});
+      if ($book{$id}{"read"} ne "") {
+        unless (uc $book{$id}{"begun"} eq "UN" && uc $book{$id}{"ended"} eq "UN") {
+          warn "Book $id has an invalid starting date\n" if ($book{$id}{"begun"} !~ /^\d{4}-\d{2}-\d{2}$/);
+          warn "Book $id has an invalid ending date\n" if ($book{$id}{"ended"} !~ /^\d{4}-\d{2}-\d{2}$/);
+        }
+      }
+    } else {
+      warn "Book $id has the wrong number of fields\n";
+    }
   } elsif ("S" eq uc $type) {
-    $series{$id} = [@field] if (@field == 5);
+    if (@field == 3) {
+      $series{$id} = {"article"  => $field[0],
+                      "title"    => $field[1],
+                      "aka"      => $field[2],
+                     };
+      warn "Series $id must have a title\n" if ($series{$id}{"title"} eq "");
+    } else {
+      warn "Series $id has the wrong number of fields\n";
+    }
+  } else {
+    warn "Unknown type " . uc $type . "\n";
   }
 }
 
-my @bk;
-
 while (<>) {
   if (/^q$/) {
-    die "Quit.\n";
+    die "\n";
   } elsif (/^a$/) {
     authorlist ();
   } elsif (/^b$/) {
@@ -58,103 +120,45 @@ while (<>) {
   }
 }
 
-sub list {
-  my $string = shift;
-  eval "my \@arr = \@$string";
-  if ($@) {
-    warn "\@$string does not exist\n";
-    return;
-  }
-  eval "foreach my \$x (\@$string) { ind (join \";\", \@\$x); ind (\"\\n\") }";
-}
-
 sub authorlist {
   foreach my $id (sort keys %author) {
     author ($id);
-    my %filter = ("author" => $id);
-=pod
-    foreach my $key (sort keys %filter) {
-      ind ("'$key' => '$filter{$key}'\n");
-    }
-=cut
-    $indent++;
-    booklist (\%filter);
-    $indent--;
   }
 }
 
 sub author {
   my $id = shift;
   unless (exists $author{$id}) {
-    warn "$id doesn't exist! Probably a pseudonym...\n";
+    warn "Author $id doesn't exist\n";
     return;
   }
-  ind ("");
-  print "$author{$id}[A_PRENAME] " unless ($author{$id}[A_PRENAME] eq "");
-  print $author{$id}[A_SURNAME];
-  print " $author{$id}[A_SUFFIX]" unless ($author{$id}[A_SUFFIX] eq "");
+  ind ();
+  print "$author{$id}{'prename'} " unless ($author{$id}{"prename"} eq "");
+  print $author{$id}{'surname'};
+  print " $author{$id}{'suffix'}" unless ($author{$id}{"suffix"} eq "");
   print "\n";
 }
 
 sub booklist {
-  my $cond = "";
-  if (defined $_[0]) {
-    my %filter = %{(shift)};
-    my @cond;
-    foreach my $key (sort keys %filter) {
-      if ($key eq "author") {
-        push @cond, "\$book{\$id}[" . B_AUTHOR . "] =~ /\\s*$filter{$key}\\s*/";
-      } elsif ($key eq "series") {
-        push @cond, "\$book{\$id}[" . B_SERIES . "] =~ /\\s*$filter{$key}\\s*/";
-      }
-    }
-    $cond = join " && ", @cond;
-    $cond = "1" unless (length $cond);
-  } else {
-    $cond = "1";
-  }
   foreach my $id (sort keys %book) {
-    eval "book (\$id) if ($cond)";
+    book ($id);
   }
 }
 
 sub book {
   my $id = shift;
   unless (exists $book{$id}) {
-    warn "$id doesn't exist!\n";
+    warn "Book $id doesn't exist\n";
     return;
   }
-  ind ("");
-  print "$book{$id}[B_ARTICLE] " unless ($book{$id}[B_ARTICLE] eq "");
-  print "$book{$id}[B_TITLE]\n";
+  ind ();
+  print "$book{$id}{'article'} " unless ($book{$id}{"article"} eq "");
+  print "$book{$id}{'title'} ($bcp47{$book{$id}{'language'}})\n";
 }
 
 sub serieslist {
-  my $cond = "";
-  if (defined $_[0]) {
-    my %filter = %{(shift)};
-    my @cond;
-    foreach my $key (sort keys %filter) {
-      if ($key eq "series") {
-        push @cond, "\$series{\$id}[" . S_SERIES . "] =~ /\\s*$filter{$key}\\s*/";
-      }
-    }
-    $cond = join " && ", @cond;
-    $cond = "1" unless (length $cond);
-  } else {
-    $cond = "1";
-  }
   foreach my $id (sort keys %series) {
-    eval <<EVAL;
-    if ($cond) {
-      series (\$id);
-      \$indent++;
-      my \%filter = (\"series\" => \$id);
-      serieslist (\\\%filter);
-      booklist (\\\%filter);
-      \$indent--;
-    }
-EVAL
+    series ($id);
   }
 }
 
@@ -164,22 +168,22 @@ sub series {
     warn "$id doesn't exist!\n";
     return;
   }
-  ind ("");
-  print "$series{$id}[S_ARTICLE] " unless ($series{$id}[S_ARTICLE] eq "");
-  print "$series{$id}[S_TITLE]\n";
+  ind ();
+  print "$series{$id}{'article'} " if (defined $series{$id}{"article"} && $series{$id}{"article"} ne "");
+  print "$series{$id}{'title'}\n" if (defined $series{$id}{"title"});
 }
 
 sub ind {
-  print ("  " x $indent . shift);
+  print "  " x $indent;
 }
 
 __DATA__
 A;asimov_isaac;Isaac;Asimov;;1920;1992
 A;aiken_joan;Joan;Aiken;;1924;2004
-B;asimov_robbie;;Robbie;asimov_isaac;asimov_robot asimov_extended_foundation;1940;en;Strange Playfellow;1;;?
-B;asimov_runaround;;Runaround;asimov_isaac;asimov_robot asimov_extended_foundation;1942;en;;1;;?
-B;asimov_sally;;Sally;asimov_isaac;asimov_robot;1953;en;;1;;?
-S;asimov_extended_foundation;The;Extended Foundation Series;;;?
-S;asimov_robot;The;Robot Series;asimov_extended_foundation;;?
-S;asimov_empire;The;Empire Series;asimov_extended_foundation;;?
-S;asimov_foundation;The;Foundation Series;asimov_extended_foundation;;?
+B;asimov_robbie;;Robbie;asimov_isaac;asimov_robot asimov_extended_foundation;1940;en;Strange Playfellow;`;UN;UN
+B;asimov_runaround;;Runaround;asimov_isaac;asimov_robot asimov_extended_foundation;1942;en;;`;UN;UN
+B;asimov_sally;;Sally;asimov_isaac;asimov_robot;1953;en;;`;UN;UN
+S;asimov_extended_foundation;The;Extended Foundation Series;
+S;asimov_robot;The;Robot Series;
+S;asimov_empire;The;Empire Series;
+S;asimov_foundation;The;Foundation Series;
