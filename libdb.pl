@@ -6,6 +6,7 @@ use warnings;
 
 # TODO:
 ## sorting
+## displaying of certain values
 ## counting
 ## more filtering options
 ## non-core requirements:
@@ -17,7 +18,7 @@ use warnings;
 ### series order
 ### arbitrary notes and comments
 ### excessive field derivation
-### character set matters
+### character set stuff
 
 my %author;
 my %book;
@@ -51,13 +52,13 @@ while (<DATA>) {
       next;
     }
     if (@field == 6) {
-      $author{$id} = {"prefix"  => $field[0],
-                      "prename" => $field[1],
-                      "surname" => $field[2],
-                      "suffix"  => $field[3],
-                      "birth"   => $field[4],
-                      "death"   => $field[5],
-                     };
+      $author{$id}{"prefix"}  = $field[0];
+      $author{$id}{"prename"} = $field[1];
+      $author{$id}{"surname"} = $field[2];
+      $author{$id}{"suffix"}  = $field[3];
+      $author{$id}{"birth"}   = $field[4];
+      $author{$id}{"death"}   = $field[5];
+      
       delete $xauthor{$id};
       warn "Author $id must have a surname\n" if ($author{$id}{"surname"} eq "");
       warn "Author ${id}'s birth year must be a number\n" if ($author{$id}{"birth"} !~ /^(UN|-?\d+)$/i);
@@ -86,17 +87,17 @@ while (<DATA>) {
       next;
     }
     if (@field == 10) {
-      $book{$id} = {"article"  => $field[0],
-                    "title"    => $field[1],
-                    "author"   => $field[2],
-                    "series"   => $field[3],
-                    "year"     => $field[4],
-                    "language" => $field[5],
-                    "aka"      => $field[6],
-                    "read"     => $field[7],
-                    "begun"    => $field[8],
-                    "ended"    => $field[9],
-                   };
+      $book{$id}{"article"}  = $field[0];
+      $book{$id}{"title"}    = $field[1];
+      $book{$id}{"author"}   = $field[2];
+      $book{$id}{"series"}   = $field[3];
+      $book{$id}{"year"}     = $field[4];
+      $book{$id}{"language"} = $field[5];
+      $book{$id}{"aka"}      = $field[6];
+      $book{$id}{"read"}     = $field[7];
+      $book{$id}{"begun"}    = $field[8];
+      $book{$id}{"ended"}    = $field[9];
+      
       warn "Book $id must have a title\n" if ($book{$id}{"title"} eq "");
       warn "Book $id must have an author\n" if ($book{$id}{"author"} eq "");
       warn "Book ${id}'s year must be a number\n" if ($book{$id}{"year"} !~ /^(UN|-?\d+)$/i);
@@ -134,10 +135,10 @@ while (<DATA>) {
       next;
     }
     if (@field == 3) {
-      $series{$id} = {"article" => $field[0],
-                      "title"   => $field[1],
-                      "aka"     => $field[2],
-                     };
+      $series{$id}{"article"} = $field[0];
+      $series{$id}{"title"}   = $field[1];
+      $series{$id}{"aka"}     = $field[2];
+      
       delete $xseries{$id};
       warn "Series $id must have a title\n" if ($series{$id}{"title"} eq "");
     } else {
@@ -168,11 +169,43 @@ sub add {
 EVAL
 }
 
+sub name {
+  my ($type, $id, $name) = (lc shift, shift, "");
+  if ($type eq "a") {
+    $name .= "$author{$id}{'prefix'} " unless ($author{$id}{"prefix"} eq "");
+    $name .= "$author{$id}{'prename'} " unless ($author{$id}{"prename"} eq "");
+    $name .= $author{$id}{'surname'};
+    $name .= " $author{$id}{'suffix'}" unless ($author{$id}{"suffix"} eq "");
+  } elsif ($type eq "b") {
+    $name .= "$book{$id}{'article'} " unless ($book{$id}{"article"} eq "");
+    $name .= "$book{$id}{'title'}";
+  } elsif ($type eq "s") {
+    $name .= "$series{$id}{'article'} " unless ($series{$id}{"article"} eq "");
+    $name .= "$series{$id}{'title'}";
+  } else {
+    die "Type $type not recognized in &name\n";
+  }
+  return $name;
+}
+
 foreach (sort keys %xauthor) {
   warn "Author $_ was mentioned, but has no entry\n";
 }
 foreach (sort keys %xseries) {
   warn "Series $_ was mentioned, but has no entry\n";
+}
+
+foreach (sort keys %author) {
+  unless (exists $author{$_}{"books"}) {
+    warn "Author $_ has an entry, but has written no books\n";
+    delete $author{$_};
+  }
+}
+foreach (sort keys %series) {
+  unless (exists $series{$_}{"books"}) {
+    warn "Series $_ has an entry, but includes no books\n";
+    delete $series{$_};
+  }
 }
 
 print ">";
@@ -202,8 +235,9 @@ while (<>) {
     }
     $concatenate = 1 if ($args[$_] =~ /^[^:]+:".*[^"]$/);
     $concatenate = 0 if ($args[$_] =~ /^[^:]+:.*"$/);
+    $args[$_] = "$1$2" if ($args[$_] =~ /^([^:]+:)"(.+)"$/);
   }
-  print "args: " . join "`", @args; print "\n";
+#  print "args: " . join "`", @args; print "\n";
   
   my %filter;
   foreach (@args) {
@@ -237,11 +271,7 @@ sub author {
     return;
   }
   ind ();
-  print "$author{$id}{'prefix'} " unless ($author{$id}{"prefix"} eq "");
-  print "$author{$id}{'prename'} " unless ($author{$id}{"prename"} eq "");
-  print $author{$id}{'surname'};
-  print " $author{$id}{'suffix'}" unless ($author{$id}{"suffix"} eq "");
-  print " ($author{$id}{'series'})\n";
+  print name ("a", $id) . "\n";
 }
 
 sub booklist {
@@ -288,12 +318,33 @@ sub book {
   }
   ind ();
   print "$book{$id}{'article'} " unless ($book{$id}{"article"} eq "");
-  print "$book{$id}{'title'} ($bcp47{$book{$id}{'language'}})\n";
+  print "$book{$id}{'title'}\n";
 }
 
 sub serieslist {
+  my $cond = "";
+  if (defined $_[0]) {
+    my %filter = %{(shift)};
+    my @cond;
+    foreach my $key (sort keys %filter) {
+      if (lc $key eq "author") {
+        push @cond, "\$series{\$id}{'author'} =~ /\\s*$filter{$key}\\s*/";
+      } elsif (lc $key eq "books") {
+        push @cond, "\$series{\$id}{'books'} =~ /\\s*$filter{$key}\\s*/";
+      } elsif (lc $key eq "language") {
+        push @cond, "\$series{\$id}{'language'} =~ /\\s*$filter{$key}\\s*/";
+      } else {
+        warn "Unrecognized key: $key\n";
+        return;
+      }
+    }
+    $cond = join " && ", @cond;
+    $cond = "1" unless (length $cond);
+  } else {
+    $cond = "1";
+  }
   foreach my $id (sort keys %series) {
-    series ($id);
+    eval "series (\$id) if ($cond)";
   }
 }
 
@@ -304,8 +355,8 @@ sub series {
     return;
   }
   ind ();
-  print "$series{$id}{'article'} " if (defined $series{$id}{"article"} && $series{$id}{"article"} ne "");
-  print "$series{$id}{'title'}\n" if (defined $series{$id}{"title"});
+  print "$series{$id}{'article'} " unless ($series{$id}{"article"} eq "");
+  print "$series{$id}{'title'}\n";
 }
 
 sub ind {
@@ -314,7 +365,6 @@ sub ind {
 
 __DATA__
 A;asimov_isaac;;Isaac;Asimov;;1920;1992
-A;asimov_isaac;;Isaak Iodobiq;Ozimov;;1920;1992
 A;doyle_arthur_conan;Sir;Arthur Conan;Doyle;;1859;1930
 B;doyle_lost_world;The;Lost World;doyle_arthur_conan;;1370;en;; ;UN;Un
 B;asimov_robbie;;Robbie;asimov_isaac;asimov_robot asimov_extended_foundation;1940;oar;Strange Playfellow;`;UN;UN
