@@ -1,13 +1,17 @@
 #!/usr/bin/perl
 
-use Date::Calc;
+#use Date::Calc;
 use strict;
+#use Unicode::Collate;
 use warnings;
 
 # TODO:
+## display of names, augmented by authors, years, and so forth
 ## counting
+## non-ANSI sorting order
 ## more filtering options
 ## non-core requirements:
+### multiple sorting levels
 ### short story differentiation
 ### fancy ISO 8601 stuff
 ### fancy BCP 47 stuff
@@ -26,6 +30,8 @@ my %series;
 my %xauthor;
 my %xseries;
 my $indent = 0;
+my $sort = "";
+my $warned = 0;
 my %bcp47 = ("ang" => "Old English",
              "en"  => "English",
              "es"  => "Spanish",
@@ -178,39 +184,22 @@ EVAL
 sub name {
   my ($type, $id, $name) = (lc shift, shift, "");
   if ($type eq "a") {
-    $name .= "$author{$id}{'prefix'} " unless ($author{$id}{"prefix"} eq "");
+    $name = "$author{$id}{'prefix'} " unless ($author{$id}{"prefix"} eq "");
     $name .= "$author{$id}{'prename'} " unless ($author{$id}{"prename"} eq "");
     $name .= $author{$id}{"surname"};
     $name .= " $author{$id}{'suffix'}" unless ($author{$id}{"suffix"} eq "");
   } elsif ($type eq "b") {
-    $name .= "$book{$id}{'article'} " unless ($book{$id}{"article"} eq "");
+    $name = "$book{$id}{'article'} " unless ($book{$id}{"article"} eq "");
     $name .= $book{$id}{"title"};
   } elsif ($type eq "s") {
-    $name .= "$series{$id}{'article'} " unless ($series{$id}{"article"} eq "");
+    $name = "$series{$id}{'article'} " unless ($series{$id}{"article"} eq "");
     $name .= $series{$id}{"title"};
+  } elsif ($type eq "l") {
+    $name = exists $bcp47{$id} ? $bcp47{$id} : $id;
   } else {
     die "Type $type not recognized in &name\n";
   }
   return $name;
-}
-
-sub alphaname {
-  my ($type, $id, $name) = (lc shift, shift, "");
-  if ($type eq "a") {
-    $name .= $author{$id}{"surname"};
-    $name .= " $author{$id}{'prename'}" unless ($author{$id}{"prename"} eq "");
-    $name .= " $author{$id}{'prefix'}" unless ($author{$id}{"prefix"} eq "");
-    $name .= " $author{$id}{'suffix'}" unless ($author{$id}{"suffix"} eq "");
-  } elsif ($type eq "b") {
-    $name .= $book{$id}{"title"};
-    $name .= " $book{$id}{'article'}" unless ($book{$id}{"article"} eq "");
-  } elsif ($type eq "s") {
-    $name .= $series{$id}{"title"};
-    $name .= " $series{$id}{'article'}" unless ($series{$id}{"article"} eq "");
-  } else {
-    die "Type $type not recognized in &alphaname\n";
-  }
-  return lc $name;
 }
 
 foreach (sort keys %xauthor) {
@@ -261,6 +250,12 @@ while (<>) {
     $concatenate = 1 if ($args[$_] =~ /^[^:]+:".*[^"]$/);
     $concatenate = 0 if ($args[$_] =~ /^[^:]+:.*"$/);
     $args[$_] = "$1$2" if ($args[$_] =~ /^([^:]+:)"(.+)"$/);
+    if ((!$concatenate || $_ == $#args) && $args[$_] =~ /^sort:(.+)$/i) {
+      $sort = lc $1;
+#      print "Split off sort:$1\n";
+      splice @args, $_, 1;
+      $_--;
+    }
   }
 #  print "args: " . join "`", @args; print "\n";
   
@@ -269,6 +264,8 @@ while (<>) {
     my @arg = split /:/, $_, 2;
     exists $filter{$arg[0]} ? $filter{$arg[0]} .= " $arg[1]" : $filter{$arg[0]} = $arg[1];
   }
+  
+  $sort = "name" if ($sort eq "");
   
   if ($type eq "q") {
     die "\n";
@@ -280,9 +277,57 @@ while (<>) {
     serieslist (\%filter);
   }
 } continue {
-  print "$buffer{$_}\n" foreach (sort keys %buffer);
+  foreach (sort keys %buffer) {
+    unless ($_ eq "") {
+      my $o_ = $_;
+      unless ($sort eq "name") {
+        $buffer{$_} =~ s/\n/\n  /g;
+        $_ =~ s/^.*?;(.+)$/$1/s;
+        print "$_:\n  ";
+      }
+      print "$buffer{$o_}\n";
+    }
+  }
   %buffer = ();
+  $sort = "";
+  $warned = 0;
   print ">";
+}
+
+sub sortby {
+  my ($type, $id, $sortby) = (lc shift, shift, "");
+  if ($type eq "a") {
+    $sortby = $author{$id}{"surname"};
+    $sortby .= " $author{$id}{'prename'}" unless ($author{$id}{"prename"} eq "");
+    $sortby .= " $author{$id}{'prefix'}" unless ($author{$id}{"prefix"} eq "");
+    $sortby .= " $author{$id}{'suffix'}" unless ($author{$id}{"suffix"} eq "");
+  } elsif ($type eq "b") {
+    if ($sort eq "name") {
+      $sortby = $book{$id}{"title"};
+      $sortby .= " $book{$id}{'article'}" unless ($book{$id}{"article"} eq "");
+    } elsif ($sort eq "year") {
+      $sortby = $book{$id}{"year"};
+    } elsif ($sort eq "author") {
+      my $display = "";
+      $sortby .= sortby ("a", $_) . "\n" and $display .= name ("a", $_) foreach (split / /, $book{$id}{"author"});
+      $sortby = "$sortby;$display";
+    } elsif ($sort eq "year") {
+      $sortby = $book{$id}{"year"};
+    } elsif ($sort eq "year") {
+      $sortby = $book{$id}{"year"};
+    } elsif ($sort eq "year") {
+      $sortby = $book{$id}{"year"};
+    } else {
+      print "Unrecognized book-sorting order: $sort\n" unless ($warned);
+      $warned = 1;
+    }
+  } elsif ($type eq "s") {
+    $sortby = $series{$id}{"title"};
+    $sortby .= " $series{$id}{'article'}" unless ($series{$id}{"article"} eq "");
+  } else {
+    die "Type $type not recognized in &sortby\n";
+  }
+  return $sortby;
 }
 
 sub authorlist {
@@ -318,7 +363,8 @@ sub author {
     warn "Author $id doesn't exist\n";
     return;
   }
-  $buffer{alphaname ("a", $id)} = name ("a", $id);
+#  $buffer{sortby ("a", $id)} = name ("a", $id);
+  $buffer{sortby ("a", $id)} = exists $buffer{sortby ("a", $id)} ? $buffer{sortby ("a", $id)} . "\n" . name ("a", $id) : name ("a", $id);
 =pod
 # HOW TO MAKE AN INDENTED, SORTED LIST WITHIN THE MAIN SORTED LIST
   push @stack, {%buffer};
@@ -329,7 +375,7 @@ sub author {
   push @list, $buffer{$_} foreach (sort keys %buffer);
   %buffer = ();
   %buffer = %{pop @stack};
-  $buffer{alphaname("a", $id)} = join "\n" . ind (), (name ("a", $id), @list);
+  $buffer{sortby("a", $id)} = join "\n" . ind (), (name ("a", $id), @list);
   $indent--;
 =cut
 }
@@ -376,7 +422,7 @@ sub book {
     warn "Book $id doesn't exist\n";
     return;
   }
-  $buffer{alphaname ("b", $id)} = name ("b", $id);
+  $buffer{sortby ("b", $id)} = exists $buffer{sortby ("b", $id)} ? $buffer{sortby ("b", $id)} . "\n" . name ("b", $id) : name ("b", $id);
 }
 
 sub serieslist {
@@ -412,7 +458,7 @@ sub series {
     warn "$id doesn't exist\n";
     return;
   }
-  $buffer{alphaname ("s", $id)} = name ("s", $id);
+  $buffer{sortby ("s", $id)} = exists $buffer{sortby ("s", $id)} ? $buffer{sortby ("s", $id)} . "\n" . name ("s", $id) : name ("s", $id);
 }
 
 sub ind {
@@ -424,9 +470,9 @@ A;asimov_isaac;;Isaac;Asimov;;1920;1992
 A;doyle_arthur_conan;Sir;Arthur Conan;Doyle;;1859;1930
 B;doyle_lost_world;The;Lost World;doyle_arthur_conan;;1910;en;; ;UN;Un
 B;asimov_robbie;;Robbie;asimov_isaac;asimov_robot asimov_extended_foundation;1940;oar;Strange Playfellow;`;UN;UN
-B;asimov_runaround;;Runaround;asimov_isaac;asimov_robot asimov_extended_foundation;1942;en;;`;UN;UN
 B;asimov_sally;;Sally;asimov_isaac;asimov_robot;1953;en;;`;UN;UN
+B;asimov_runaround;;Runaround;asimov_isaac;asimov_robot asimov_extended_foundation;1942;en;;`;UN;UN
 S;asimov_extended_foundation;The;Extended Foundation Series;
 S;asimov_robot;The;Robot Series;
-S;asimov_empire;The;Empire Series;
-S;asimov_foundation;The;Foundation Series;
+#S;asimov_empire;The;Empire Series;
+#S;asimov_foundation;The;Foundation Series;
