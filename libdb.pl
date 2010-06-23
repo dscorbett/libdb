@@ -5,8 +5,6 @@ use strict;
 use warnings;
 
 # TODO:
-## sorting
-## displaying of certain values
 ## counting
 ## more filtering options
 ## non-core requirements:
@@ -20,6 +18,8 @@ use warnings;
 ### excessive field derivation
 ### character set stuff
 
+my @stack;
+my %buffer;
 my %author;
 my %book;
 my %series;
@@ -52,12 +52,15 @@ while (<DATA>) {
       next;
     }
     if (@field == 6) {
-      $author{$id}{"prefix"}  = $field[0];
-      $author{$id}{"prename"} = $field[1];
-      $author{$id}{"surname"} = $field[2];
-      $author{$id}{"suffix"}  = $field[3];
-      $author{$id}{"birth"}   = $field[4];
-      $author{$id}{"death"}   = $field[5];
+      $author{$id}{"prefix"}   = $field[0];
+      $author{$id}{"prename"}  = $field[1];
+      $author{$id}{"surname"}  = $field[2];
+      $author{$id}{"suffix"}   = $field[3];
+      $author{$id}{"birth"}    = $field[4];
+      $author{$id}{"death"}    = $field[5];
+      $author{$id}{"books"}    = "" unless (exists $author{$id}{"books"});
+      $author{$id}{"series"}   = "" unless (exists $author{$id}{"series"});
+      $author{$id}{"language"} = "" unless (exists $author{$id}{"language"});
       
       delete $xauthor{$id};
       warn "Author $id must have a surname\n" if ($author{$id}{"surname"} eq "");
@@ -135,9 +138,12 @@ while (<DATA>) {
       next;
     }
     if (@field == 3) {
-      $series{$id}{"article"} = $field[0];
-      $series{$id}{"title"}   = $field[1];
-      $series{$id}{"aka"}     = $field[2];
+      $series{$id}{"article"}  = $field[0];
+      $series{$id}{"title"}    = $field[1];
+      $series{$id}{"aka"}      = $field[2];
+      $series{$id}{"books"}    = "" unless (exists $series{$id}{"books"});
+      $series{$id}{"author"}   = "" unless (exists $series{$id}{"author"});
+      $series{$id}{"language"} = "" unless (exists $series{$id}{"language"});
       
       delete $xseries{$id};
       warn "Series $id must have a title\n" if ($series{$id}{"title"} eq "");
@@ -174,18 +180,37 @@ sub name {
   if ($type eq "a") {
     $name .= "$author{$id}{'prefix'} " unless ($author{$id}{"prefix"} eq "");
     $name .= "$author{$id}{'prename'} " unless ($author{$id}{"prename"} eq "");
-    $name .= $author{$id}{'surname'};
+    $name .= $author{$id}{"surname"};
     $name .= " $author{$id}{'suffix'}" unless ($author{$id}{"suffix"} eq "");
   } elsif ($type eq "b") {
     $name .= "$book{$id}{'article'} " unless ($book{$id}{"article"} eq "");
-    $name .= "$book{$id}{'title'}";
+    $name .= $book{$id}{"title"};
   } elsif ($type eq "s") {
     $name .= "$series{$id}{'article'} " unless ($series{$id}{"article"} eq "");
-    $name .= "$series{$id}{'title'}";
+    $name .= $series{$id}{"title"};
   } else {
     die "Type $type not recognized in &name\n";
   }
   return $name;
+}
+
+sub alphaname {
+  my ($type, $id, $name) = (lc shift, shift, "");
+  if ($type eq "a") {
+    $name .= $author{$id}{"surname"};
+    $name .= " $author{$id}{'prename'}" unless ($author{$id}{"prename"} eq "");
+    $name .= " $author{$id}{'prefix'}" unless ($author{$id}{"prefix"} eq "");
+    $name .= " $author{$id}{'suffix'}" unless ($author{$id}{"suffix"} eq "");
+  } elsif ($type eq "b") {
+    $name .= $book{$id}{"title"};
+    $name .= " $book{$id}{'article'}" unless ($book{$id}{"article"} eq "");
+  } elsif ($type eq "s") {
+    $name .= $series{$id}{"title"};
+    $name .= " $series{$id}{'article'}" unless ($series{$id}{"article"} eq "");
+  } else {
+    die "Type $type not recognized in &alphaname\n";
+  }
+  return lc $name;
 }
 
 foreach (sort keys %xauthor) {
@@ -196,13 +221,13 @@ foreach (sort keys %xseries) {
 }
 
 foreach (sort keys %author) {
-  unless (exists $author{$_}{"books"}) {
+  if ($author{$_}{"books"} eq "") {
     warn "Author $_ has an entry, but has written no books\n";
     delete $author{$_};
   }
 }
 foreach (sort keys %series) {
-  unless (exists $series{$_}{"books"}) {
+  if ($series{$_}{"books"} eq "") {
     warn "Series $_ has an entry, but includes no books\n";
     delete $series{$_};
   }
@@ -242,7 +267,7 @@ while (<>) {
   my %filter;
   foreach (@args) {
     my @arg = split /:/, $_, 2;
-    $filter{$arg[0]} = $arg[1];
+    exists $filter{$arg[0]} ? $filter{$arg[0]} .= " $arg[1]" : $filter{$arg[0]} = $arg[1];
   }
   
   if ($type eq "q") {
@@ -255,12 +280,35 @@ while (<>) {
     serieslist (\%filter);
   }
 } continue {
+  print "$buffer{$_}\n" foreach (sort keys %buffer);
+  %buffer = ();
   print ">";
 }
 
 sub authorlist {
+  my $cond = "";
+  if (defined $_[0]) {
+    my %filter = %{(shift)};
+    my @cond;
+    foreach my $key (sort keys %filter) {
+      if (lc $key eq "books") {
+        push @cond, "\$author{\$id}{'books'} =~ /\\s*$filter{$key}\\s*/";
+      } elsif (lc $key eq "series") {
+        push @cond, "\$author{\$id}{'series'} =~ /\\s*$filter{$key}\\s*/";
+      } elsif (lc $key eq "language") {
+        push @cond, "\$author{\$id}{'language'} =~ /\\s*$filter{$key}\\s*/";
+      } else {
+        warn "Unrecognized key: $key\n";
+        return;
+      }
+    }
+    $cond = join " && ", @cond;
+    $cond = "1" unless (length $cond);
+  } else {
+    $cond = "1";
+  }
   foreach my $id (sort keys %author) {
-    author ($id);
+    eval "author (\$id) if ($cond)";
   }
 }
 
@@ -270,8 +318,20 @@ sub author {
     warn "Author $id doesn't exist\n";
     return;
   }
-  ind ();
-  print name ("a", $id) . "\n";
+  $buffer{alphaname ("a", $id)} = name ("a", $id);
+=pod
+# HOW TO MAKE AN INDENTED, SORTED LIST WITHIN THE MAIN SORTED LIST
+  push @stack, {%buffer};
+  %buffer = ();
+  $indent++;
+  serieslist ({"author" => $id});
+  my @list;
+  push @list, $buffer{$_} foreach (sort keys %buffer);
+  %buffer = ();
+  %buffer = %{pop @stack};
+  $buffer{alphaname("a", $id)} = join "\n" . ind (), (name ("a", $id), @list);
+  $indent--;
+=cut
 }
 
 sub booklist {
@@ -316,9 +376,7 @@ sub book {
     warn "Book $id doesn't exist\n";
     return;
   }
-  ind ();
-  print "$book{$id}{'article'} " unless ($book{$id}{"article"} eq "");
-  print "$book{$id}{'title'}\n";
+  $buffer{alphaname ("b", $id)} = name ("b", $id);
 }
 
 sub serieslist {
@@ -351,22 +409,20 @@ sub serieslist {
 sub series {
   my $id = shift;
   unless (exists $series{$id}) {
-    warn "$id doesn't exist!\n";
+    warn "$id doesn't exist\n";
     return;
   }
-  ind ();
-  print "$series{$id}{'article'} " unless ($series{$id}{"article"} eq "");
-  print "$series{$id}{'title'}\n";
+  $buffer{alphaname ("s", $id)} = name ("s", $id);
 }
 
 sub ind {
-  print "  " x $indent;
+  return "  " x $indent;
 }
 
 __DATA__
 A;asimov_isaac;;Isaac;Asimov;;1920;1992
 A;doyle_arthur_conan;Sir;Arthur Conan;Doyle;;1859;1930
-B;doyle_lost_world;The;Lost World;doyle_arthur_conan;;1370;en;; ;UN;Un
+B;doyle_lost_world;The;Lost World;doyle_arthur_conan;;1910;en;; ;UN;Un
 B;asimov_robbie;;Robbie;asimov_isaac;asimov_robot asimov_extended_foundation;1940;oar;Strange Playfellow;`;UN;UN
 B;asimov_runaround;;Runaround;asimov_isaac;asimov_robot asimov_extended_foundation;1942;en;;`;UN;UN
 B;asimov_sally;;Sally;asimov_isaac;asimov_robot;1953;en;;`;UN;UN
