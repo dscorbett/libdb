@@ -1,0 +1,47 @@
+Every entry is in the format <type> : <id> *<arguments>. The only built-in type is Define, which is used to create
+more types. Each argument is in the form ?<quantifier> <format> <name> ?<default>, where the formats are either the
+following single characters, or <type>:.
+
+Formats:
+"	a string
+#	a number
+?	a Boolean value
+-	an ISO date
+Foo:	a Foo
+
+Quantifiers are as follows. If a non-optional field is omitted, it complains, and uses the default value. If many
+of a field not marked + are included, it complains, and uses the first given value. *+ is ~.
+
+Quantifiers:
+*	optional
++	multiple allowed
+~	optional, multiple allowed
+
+Every format has a default, which omitted fields become under the above circumstances. To change a default, append
+= <new default> to the argument definition. Thus, "title=Untitled would make the title default to "Untitled",
+rather than "". Note that if a new default includes a space it must be enclosed in quotation marks, thus:
+"title="Untitled book".
+
+Default defaults:
+"	""
+#	0
+?	FALSE
+-	""
+<Foo>:	""
+
+ISO dates may be standard format, or <start>/<end> if it denotes a duration. An ISO date may also be an empty
+string, which is interpreted as not applicable or unknown.
+
+If a Boolean value is present, with any value but 0, or none at all, it is true.
+
+Full example:
+Define: Book *"article "title +Author:author ~Series:series ?good=1 ?read *-date +Language:language *"aka -year
+
+An entry which is not a Define entry has the same format, except every field is given a value thus:
+<field> = <value>, except for Boolean values, which are set to true if they are merely thus: <field>, and false
+thus: ! <field>.
+
+Full examples:
+Book: title="Lord of the Rings" article=The author=tolkien_jrr language=en read year=1937/1949
+Book: author=godfrey_marten_n title="I Spent My Summer Vacation Kidnapped into Space" !good read language=en year=1990-07
+Book: title="Nils Holgerssons underbara resa genom Sverige" author=lagerlof_selma language=sv aka="The Wonderful Adventures of Nils" -date=2010-06-14/2010-06-20 read -year=1906/1907
