@@ -86,29 +86,29 @@ while (<DATA>) {
       $value = 1 if ($type{$type}{$key}[1] eq "?" && (!defined $value || $value !~ /^0+$/));
       $value = 0 if ($type{$type}{$key}[1] eq "?" && defined $value && $value =~ /^0+$/);
       $item{$type}{$id}{$key} = exists $item{$type}{$id}{$key} ? "$item{$type}{$id}{$key}\n$value" : $value;
-      print "  $key => $value\n";
+#      print "  $key => $value\n";
     }
     foreach my $key (sort keys %{$type{$type}}) {
       warn "Line $line: Omitted mandatory argument: $key\n" if ($type{$type}{$key}[0] !~ /[.*]/ && !exists $item{$type}{$id}{$key});
       $item{$type}{$id}{$key} = $type{$type}{$key}[2] if (!defined $item{$type}{$id}{$key});
       my @multiple = split /\n/, $item{$type}{$id}{$key};
+      if ($type{$type}{$key}[0] !~ /[+*]/ && $#multiple > 0) {
+        warn "Line $line: Multiple values for $key ($type{$type}{$key}[0])\n";
+        @multiple = ($multiple[0]);
+      }
       foreach my $piece (@multiple) {
-        if ($type{$type}{$key}[0] !~ /[+*]/) {
-          warn "Line $line: Multiple values for $key\n";
-          @multiple = ($piece);
-        }
         if ($type{$type}{$key}[1] eq '"') {
           
         } elsif ($type{$type}{$key}[1] eq "#") {
-          warn "Line $line: $key should be numeric\n" if ($item{$type}{$id}{$key} !~ /^-?\d+$/);
-          $item{$type}{$id}{$key} =~ s/^(-?)0+(.)/$1$2/;
-          $item{$type}{$id}{$key} = "0" if ($item{$type}{$id}{$key} eq "-0");
+          warn "Line $line: $key should be numeric\n" if ($piece !~ /^-?\d+$/);
+          $piece =~ s/^(-?)0+(.)/$1$2/;
+          $piece = "0" if ($piece  eq "-0");
         } elsif ($type{$type}{$key}[1] eq "?") {
           
         } elsif ($type{$type}{$key}[1] eq "-") {
           my $iso8601 = 1;
-          my @duration = split /\//, $item{$type}{$id}{$key};
-          warn "Line $line: $key should be a valid ISO date or duration\n" and $iso8601 = 0 if ($#duration >= 2 || $item{$type}{$id}{$key} =~ /^\/|\/$/);
+          my @duration = split /\//, $piece;
+          warn "Line $line: $key should be a valid ISO date or duration\n" and $iso8601 = 0 if ($#duration >= 2 || $piece =~ /^\/|\/$/);
           my @ymd;
           foreach (@duration) {
             warn "Line $line: $key should be a valid ISO date\n" and $iso8601 = 0 unless ($_ =~ /^\d{4}(-\d\d){0,2}$/);
@@ -123,12 +123,13 @@ while (<DATA>) {
             push @duration, $duration[0] if ($#duration == 0);
             push @ymd, @ymd;
           }
-          warn "Line $line: Backwards duration for $key\n" and $iso8601 = 0 if ($iso8601 && $item{$type}{$id}{$key} ne "" && Delta_Days (@ymd) < 0);
-          $item{$type}{$id}{$key} = join "/", @duration;
+          warn "Line $line: Backwards duration for $key\n" and $iso8601 = 0 if ($iso8601 && $piece ne "" && Delta_Days (@ymd) < 0);
+          $piece = join "/", @duration;
         } else {
-          warn "Line $line: Reference to a nonexistent $type{$type}{$key}[1]\n" and $item{$type}{$id}{$key} = $type{$type}{$key}[2] unless ($item{$type}{$id}{$key} eq "" || exists $item{$type{$type}{$key}[1]}{$item{$type}{$id}{$key}});
+          warn "Line $line: Reference to a nonexistent $type{$type}{$key}[1]\n" and $piece = $type{$type}{$key}[2] unless ($piece eq "" || exists $item{$type{$type}{$key}[1]}{$piece});
         }
       }
+      $item{$type}{$id}{$key} = join "\n", @multiple;
     }
     foreach (sort keys %{$item{$type}{$id}}) {
       print "  $_:\t$item{$type}{$id}{$_}\n";
@@ -158,8 +159,9 @@ sub parse {
 __DATA__
 Define: Language "name
 Language: en name=English
+Language: sv name=Swedish
 Define: Author "prename "surname -life
 Define: Series "name
-Define: Book *"article "title +Author:author ~Series:series ?ss ?read *-date +Language:language #year *"aka
+Define: Book ."article "title +Author:author *Series:series ?ss ?read .-date +Language:language #year ."aka
 Author: foo prename=Melancore surname=Obarescou life=1922-09-22/1980-12-29
-Book: robbie title="Colossal Cave" title="thing" author=foo language=en year=1977 read=0
+#Book: robbie title="Colossal Cave" author=foo language=en language=sv year=1977 read=0
